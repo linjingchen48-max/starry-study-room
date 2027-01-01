@@ -4,7 +4,7 @@
   "terminals": [
     {
       "name": "web",
-      "command": "python3 -m http.server 8000 --bind 0.0.0.0"
+      "command": "python3 -m http.server 8000 --bind 127.0.0.1"
     }
   ],
   "ports": [8000]
