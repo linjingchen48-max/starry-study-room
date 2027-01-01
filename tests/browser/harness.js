@@ -28,6 +28,7 @@ function findChrome() {
   const candidates = [process.env.CHROME_PATH, "google-chrome", "google-chrome-stable", "chromium", "chromium-browser"].filter(Boolean);
   for (const candidate of candidates) {
     try {
+      if (process.platform === "win32" && path.isAbsolute(candidate) && fs.existsSync(candidate)) return candidate;
       execFileSync(candidate, ["--version"], { stdio: "pipe" });
       return candidate;
     } catch (error) {}
@@ -43,7 +44,7 @@ function copySite(dest = fs.mkdtempSync(path.join(os.tmpdir(), "ssr-site-"))) {
 }
 
 /* 导出 main 分支（v1）到临时目录 */
-function exportLegacySite(ref = "main") {
+function exportLegacySite(ref = "01244c40b23870623c92a3dfb8147982f0303078") {
   const dest = fs.mkdtempSync(path.join(os.tmpdir(), "ssr-v1-"));
   const tar = execFileSync("git", ["-C", ROOT, "archive", ref], { maxBuffer: 64 * 1024 * 1024 });
   execFileSync("tar", ["-x", "-C", dest], { input: tar });
@@ -98,7 +99,7 @@ function startServer({ root = ROOT, mounts = {} } = {}) {
 async function launchBrowser() {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "ssr-chrome-"));
   const chrome = spawn(findChrome(), [
-    "--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
+    "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
     "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank"
   ], { stdio: "ignore" });
 
@@ -131,9 +132,22 @@ async function launchBrowser() {
     },
     async close() {
       pages.forEach((page) => page.close());
-      chrome.kill();
+      if (chrome.exitCode === null) {
+        const exited = new Promise(resolve => chrome.once("exit", resolve));
+        const info = await fetch(http + "/json/version").then(r => r.json()).catch(() => null);
+        if (info?.webSocketDebuggerUrl) {
+          const browser = new WebSocket(info.webSocketDebuggerUrl);
+          browser.addEventListener("open", () => browser.send(JSON.stringify({ id: 1, method: "Browser.close" })));
+          browser.addEventListener("error", () => {});
+          await Promise.race([exited, sleep(2500)]);
+        }
+        if (chrome.exitCode === null) {
+          chrome.kill();
+          await Promise.race([exited, sleep(2000)]);
+        }
+      }
       await sleep(200);
-      fs.rmSync(profile, { recursive: true, force: true });
+      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
     },
     pages
   };

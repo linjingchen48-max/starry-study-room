@@ -53,7 +53,7 @@ self.addEventListener("activate", function (event) {
       .then(function (keys) {
         return Promise.all(
           keys.map(function (key) {
-            if (key !== CACHE_NAME) return caches.delete(key);
+            if (/^starry-study-room-v\d+(?:\.\d+\.\d+(?:-[0-9a-f]{8})?)?$/.test(key) && key !== CACHE_NAME) return caches.delete(key);
           })
         );
       })
