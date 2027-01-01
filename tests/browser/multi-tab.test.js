@@ -47,16 +47,29 @@ for (const mode of ["有 Web Locks", "无 Web Locks"]) {
       const [a, b] = await openPair(init);
       assert.equal(await a.evaluate(`typeof navigator.locks`), init ? "undefined" : "object");
 
+      // 记录提示的实际创建次数，避免后台标签页延迟时错过已经消失的提示。
+      for (const page of [a, b]) {
+        await page.evaluate(`(() => {
+          window.starEvents = 0;
+          new MutationObserver(records => {
+            for (const record of records) {
+              for (const n of record.addedNodes) if (n.classList?.contains("toast-star")) window.starEvents++;
+            }
+          }).observe(document.querySelector("#toastRegion"), { childList: true });
+        })()`);
+      }
       await startShortRound(a, 1200);
-      await sleep(400);
+      await b.waitFor(`Boolean(appData.activeFocus)`);
       assert.ok(await b.evaluate(`Boolean(appData.activeFocus)`), "B 应已同步到进行中的一轮");
-      await sleep(2000);
+      await Promise.all([a, b].map(page => page.waitFor(`appData.activeFocus === null`, 15000)));
+      // 覆盖结束后一个计时周期，仍然只能结算一次。
+      await sleep(1000);
 
       const data = await stored(a);
       assert.equal(data.stars, 1, "trial " + trial);
       assert.equal(data.focusSessions, 1);
       assert.equal(data.activeFocus, null);
-      assert.equal((await starToasts(a)) + (await starToasts(b)), 1);
+      assert.equal((await a.evaluate("window.starEvents")) + (await b.evaluate("window.starEvents")), 1);
       assert.equal(await b.evaluate(`appData.activeFocus`), null);
       assert.deepEqual(a.errors.concat(b.errors), []);
       await a.closeTab();
